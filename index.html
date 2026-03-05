@@ -1,0 +1,333 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Retro Arcade</title>
+  <style>
+    :root {
+      --bg-top: #07111f;
+      --bg-bottom: #14061d;
+      --panel: rgba(8, 18, 36, 0.8);
+      --line: rgba(255, 255, 255, 0.12);
+      --text: #eef6ff;
+      --muted: #a9bfd8;
+      --glow: #3cf2ff;
+      --accent: #ff4fd8;
+      --gold: #ffd85a;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: "Trebuchet MS", "Segoe UI", sans-serif;
+      color: var(--text);
+      background:
+        radial-gradient(circle at top, rgba(60, 242, 255, 0.12), transparent 32%),
+        radial-gradient(circle at 80% 20%, rgba(255, 79, 216, 0.12), transparent 24%),
+        linear-gradient(180deg, var(--bg-top), var(--bg-bottom));
+      overflow-x: hidden;
+    }
+
+    body::before {
+      content: "";
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      background:
+        linear-gradient(rgba(255, 255, 255, 0.03) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(255, 255, 255, 0.03) 1px, transparent 1px);
+      background-size: 26px 26px;
+      opacity: 0.4;
+    }
+
+    main {
+      position: relative;
+      z-index: 1;
+      width: min(1120px, calc(100% - 32px));
+      margin: 0 auto;
+      padding: 36px 0 48px;
+    }
+
+    .hero {
+      padding: 28px 28px 22px;
+      border: 1px solid var(--line);
+      border-radius: 22px;
+      background: linear-gradient(180deg, rgba(10, 21, 44, 0.92), rgba(8, 14, 28, 0.88));
+      box-shadow:
+        0 24px 60px rgba(0, 0, 0, 0.35),
+        inset 0 0 0 1px rgba(255, 255, 255, 0.03);
+      margin-bottom: 26px;
+    }
+
+    .eyebrow {
+      margin: 0 0 10px;
+      font-size: 0.82rem;
+      letter-spacing: 0.22em;
+      text-transform: uppercase;
+      color: var(--glow);
+    }
+
+    h1 {
+      margin: 0;
+      font-size: clamp(2.2rem, 6vw, 4.8rem);
+      line-height: 0.95;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      text-shadow:
+        0 0 12px rgba(60, 242, 255, 0.35),
+        0 0 28px rgba(255, 79, 216, 0.15);
+    }
+
+    .subtitle {
+      margin: 14px 0 0;
+      max-width: 760px;
+      color: var(--muted);
+      font-size: 1rem;
+      line-height: 1.55;
+    }
+
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 18px;
+    }
+
+    .game-card {
+      display: block;
+      position: relative;
+      min-height: 250px;
+      padding: 18px;
+      border-radius: 20px;
+      border: 1px solid var(--line);
+      background: linear-gradient(180deg, rgba(11, 23, 44, 0.92), rgba(8, 13, 28, 0.9));
+      color: inherit;
+      text-decoration: none;
+      overflow: hidden;
+      transform: translateY(0);
+      transition:
+        transform 0.18s ease,
+        border-color 0.18s ease,
+        box-shadow 0.18s ease;
+      box-shadow:
+        0 16px 32px rgba(0, 0, 0, 0.22),
+        inset 0 0 0 1px rgba(255, 255, 255, 0.02);
+    }
+
+    .game-card:hover,
+    .game-card:focus-visible {
+      transform: translateY(-4px);
+      border-color: rgba(60, 242, 255, 0.35);
+      box-shadow:
+        0 22px 40px rgba(0, 0, 0, 0.32),
+        0 0 18px rgba(60, 242, 255, 0.08);
+      outline: none;
+    }
+
+    .game-card::before {
+      content: "";
+      position: absolute;
+      inset: auto -10% -35% -10%;
+      height: 55%;
+      border-radius: 50%;
+      opacity: 0.22;
+      filter: blur(28px);
+    }
+
+    .game-card[data-theme="space"]::before { background: #3cf2ff; }
+    .game-card[data-theme="jungle"]::before { background: #8dff63; }
+    .game-card[data-theme="runner"]::before { background: #ff7a4a; }
+    .game-card[data-theme="puzzle"]::before { background: #ffd85a; }
+    .game-card[data-theme="duel"]::before { background: #ff4fd8; }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 14px;
+      padding: 6px 10px;
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.03);
+      color: var(--muted);
+      font-size: 0.76rem;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+    }
+
+    .icon {
+      display: grid;
+      place-items: center;
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      color: #09111f;
+      font-size: 0.7rem;
+      font-weight: 700;
+      background: currentColor;
+    }
+
+    .game-card[data-theme="space"] .icon { color: var(--glow); }
+    .game-card[data-theme="jungle"] .icon { color: #8dff63; }
+    .game-card[data-theme="runner"] .icon { color: #ff7a4a; }
+    .game-card[data-theme="puzzle"] .icon { color: var(--gold); }
+    .game-card[data-theme="duel"] .icon { color: var(--accent); }
+
+    .title {
+      margin: 0;
+      font-size: 1.28rem;
+      line-height: 1.1;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+
+    .desc {
+      margin: 10px 0 16px;
+      color: var(--muted);
+      font-size: 0.94rem;
+      line-height: 1.5;
+    }
+
+    .mini-art {
+      height: 86px;
+      margin-top: auto;
+      border-radius: 14px;
+      border: 1px solid rgba(255, 255, 255, 0.06);
+      background:
+        linear-gradient(180deg, rgba(255, 255, 255, 0.02), rgba(255, 255, 255, 0)),
+        rgba(0, 0, 0, 0.18);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      overflow: hidden;
+      position: relative;
+    }
+
+    .pixel {
+      width: 14px;
+      height: 14px;
+      border-radius: 3px;
+      box-shadow: 0 0 10px currentColor;
+      flex: 0 0 auto;
+    }
+
+    .game-card[data-theme="space"] .pixel { color: #3cf2ff; background: #3cf2ff; }
+    .game-card[data-theme="jungle"] .pixel { color: #8dff63; background: #8dff63; }
+    .game-card[data-theme="runner"] .pixel { color: #ff7a4a; background: #ff7a4a; }
+    .game-card[data-theme="puzzle"] .pixel { color: #ffd85a; background: #ffd85a; }
+    .game-card[data-theme="duel"] .pixel { color: #ff4fd8; background: #ff4fd8; }
+
+    .footer {
+      margin-top: 18px;
+      color: var(--muted);
+      font-size: 0.9rem;
+      text-align: center;
+    }
+
+    @media (max-width: 640px) {
+      main {
+        width: min(100%, calc(100% - 18px));
+        padding-top: 18px;
+      }
+
+      .hero {
+        padding: 20px 18px 18px;
+        border-radius: 18px;
+      }
+
+      .game-card {
+        min-height: 220px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <section class="hero">
+      <p class="eyebrow">Local Arcade Hub</p>
+      <h1>Retro Arcade</h1>
+      <p class="subtitle">
+        Launch any game below. This page assumes the game files live in the same folder as this home page, so the links stay local and simple.
+      </p>
+    </section>
+
+    <section class="grid" aria-label="Game selection">
+      <a class="game-card" data-theme="space" href="./space_invaders.html">
+        <span class="badge"><span class="icon">S</span> Shooter</span>
+        <h2 class="title">Space Invaders</h2>
+        <p class="desc">Classic lane defense with faster hold-to-fire, extra lives on clears, and escalating waves.</p>
+        <div class="mini-art" aria-hidden="true">
+          <span class="pixel"></span><span class="pixel"></span><span class="pixel"></span>
+          <span class="pixel" style="transform: translateY(-14px);"></span>
+          <span class="pixel"></span><span class="pixel"></span><span class="pixel"></span>
+        </div>
+      </a>
+
+      <a class="game-card" data-theme="jungle" href="./centipede.html">
+        <span class="badge"><span class="icon">C</span> Arcade</span>
+        <h2 class="title">Centipede</h2>
+        <p class="desc">Shoot through segmented waves, mushroom clutter, and side threats in a fast vertical arena.</p>
+        <div class="mini-art" aria-hidden="true">
+          <span class="pixel"></span><span class="pixel"></span><span class="pixel"></span><span class="pixel"></span>
+          <span class="pixel"></span><span class="pixel" style="transform: translateY(16px);"></span>
+        </div>
+      </a>
+
+      <a class="game-card" data-theme="jungle" href="./frogger.html">
+        <span class="badge"><span class="icon">F</span> Crossing</span>
+        <h2 class="title">Frogger</h2>
+        <p class="desc">Cross lanes, ride the flow, and land cleanly in goal slots without getting crushed or swept.</p>
+        <div class="mini-art" aria-hidden="true">
+          <span class="pixel" style="transform: translateY(12px);"></span>
+          <span class="pixel"></span>
+          <span class="pixel" style="transform: translateY(-12px);"></span>
+          <span class="pixel"></span>
+        </div>
+      </a>
+
+      <a class="game-card" data-theme="runner" href="./subway-surfer.html">
+        <span class="badge"><span class="icon">R</span> Runner</span>
+        <h2 class="title">Subway Surfer</h2>
+        <p class="desc">Dash lanes, dodge hazards, and collect coins in a simple endless runner format.</p>
+        <div class="mini-art" aria-hidden="true">
+          <span class="pixel"></span>
+          <span class="pixel" style="transform: translateY(-10px);"></span>
+          <span class="pixel"></span>
+          <span class="pixel" style="transform: translateY(10px);"></span>
+          <span class="pixel"></span>
+        </div>
+      </a>
+
+      <a class="game-card" data-theme="puzzle" href="./sudoku.html">
+        <span class="badge"><span class="icon">9</span> Puzzle</span>
+        <h2 class="title">Sudoku</h2>
+        <p class="desc">Fill the grid, use notes, and solve the board with clean number placement under classic rules.</p>
+        <div class="mini-art" aria-hidden="true">
+          <span class="pixel"></span><span class="pixel"></span><span class="pixel"></span>
+          <span class="pixel" style="opacity: 0.45;"></span><span class="pixel"></span><span class="pixel" style="opacity: 0.45;"></span>
+        </div>
+      </a>
+
+      <a class="game-card" data-theme="duel" href="./tictactoe.html">
+        <span class="badge"><span class="icon">X</span> Duel</span>
+        <h2 class="title">Tic Tac Toe</h2>
+        <p class="desc">Quick two-player or solo board duels with simple rounds and fast restarts.</p>
+        <div class="mini-art" aria-hidden="true">
+          <span class="pixel"></span>
+          <span class="pixel" style="opacity: 0.35;"></span>
+          <span class="pixel"></span>
+          <span class="pixel" style="opacity: 0.35;"></span>
+          <span class="pixel"></span>
+        </div>
+      </a>
+    </section>
+
+    <p class="footer">Open this page in a browser, then launch any game card.</p>
+  </main>
+</body>
+</html>

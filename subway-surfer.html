@@ -1,0 +1,487 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SUBWAY DASH — DAVID'S ARCADE</title>
+<link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap" rel="stylesheet">
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: #07070f;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    font-family: 'Press Start 2P', monospace;
+    color: #f0f0ff;
+    overflow: hidden;
+    user-select: none;
+  }
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background: repeating-linear-gradient(0deg, transparent, transparent 2px, rgba(0,0,0,0.06) 2px, rgba(0,0,0,0.06) 4px);
+    pointer-events: none;
+    z-index: 999;
+  }
+  h1 {
+    font-size: clamp(9px, 2vw, 14px);
+    color: #ffe600;
+    text-shadow: 0 0 10px #ffe600, 0 0 30px rgba(255,230,0,0.3);
+    letter-spacing: 4px;
+    margin-bottom: 8px;
+    animation: flicker 6s infinite;
+  }
+  @keyframes flicker { 0%,95%,100%{opacity:1} 96%{opacity:0.5} 97%{opacity:1} 98.5%{opacity:0.2} 99%{opacity:1} }
+  .hud {
+    display: flex;
+    gap: 24px;
+    margin-bottom: 8px;
+    font-size: 8px;
+    letter-spacing: 1px;
+  }
+  .hud span { color: #555580; }
+  .hud b { color: #ffe600; }
+  canvas {
+    display: block;
+    border: 3px solid #1a1a3a;
+    box-shadow: 0 0 40px rgba(0,200,255,0.1), 0 0 80px rgba(0,0,0,0.9);
+  }
+  .hint {
+    margin-top: 8px;
+    font-size: 7px;
+    color: #2a2a55;
+    letter-spacing: 1px;
+  }
+  .mobile-btns {
+    display: flex;
+    gap: 12px;
+    margin-top: 10px;
+  }
+  .mbtn {
+    font-family: 'Press Start 2P', monospace;
+    font-size: 11px;
+    width: 54px; height: 54px;
+    border: 2px solid #222244;
+    background: #0a0a1a;
+    color: #8888cc;
+    cursor: pointer;
+    display: flex; align-items: center; justify-content: center;
+    border-radius: 6px;
+    -webkit-tap-highlight-color: transparent;
+    transition: all 0.1s;
+  }
+  .mbtn:active { background: #1a1a3a; color: #00f5d4; border-color: #00f5d4; transform: scale(0.92); }
+</style>
+</head>
+<body>
+
+<h1>⚡ SUBWAY DASH</h1>
+<div class="hud">
+  <div><span>SCORE </span><b id="sc">0</b></div>
+  <div><span>BEST </span><b id="bs">0</b></div>
+  <div><span>COINS </span><b id="cn">0</b></div>
+  <div><span>LIVES </span><b id="lv">❤️❤️❤️</b></div>
+</div>
+
+<canvas id="c"></canvas>
+
+<div class="hint">← → MOVE &nbsp;|&nbsp; F = FASTER (+1%) &nbsp;|&nbsp; S = SLOWER (-1%)</div>
+<div class="mobile-btns">
+  <button class="mbtn" id="lb">◀</button>
+  <button class="mbtn" id="rb">▶</button>
+</div>
+
+<script src="./arcade_audio.js"></script>
+<script>
+const arcadeAudio = createArcadeAudio('runner');
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+
+const W = 360, H = 600;
+canvas.width = W; canvas.height = H;
+canvas.style.width = W + 'px'; canvas.style.height = H + 'px';
+
+const LANES = [W/2 - 100, W/2, W/2 + 100];
+const LANE_W = 92;
+const PLAYER_Y = H - 110;
+const PLAYER_W = 34, PLAYER_H = 50;
+
+let state = 'idle';
+let score, best = 0, coins, lives;
+let lane, targetLane, laneX;
+let obstacles, coinObjs, particles;
+let bgY = 0, speed, frameCount;
+let invincible, invTimer;
+let shakeAmt = 0;
+let bgLines = [];
+let userSpeedMult = 1.0; // user-controlled, F = +1%, S = -1%
+
+function init() {
+  score = 0; coins = 0; lives = 3;
+  lane = 1; targetLane = 1;
+  laneX = LANES[1];
+  obstacles = []; coinObjs = []; particles = [];
+  speed = 1; frameCount = 0;
+  invincible = false; invTimer = 0;
+  shakeAmt = 0;
+  bgLines = Array.from({length: 18}, (_, i) => ({
+    y: (H / 18) * i,
+    x: Math.random() * W,
+    speed: 1 + Math.random() * 2,
+    alpha: 0.05 + Math.random() * 0.12,
+  }));
+  updateHUD();
+}
+
+function updateHUD() {
+  document.getElementById('sc').textContent = Math.floor(score);
+  document.getElementById('bs').textContent = Math.floor(best);
+  document.getElementById('cn').textContent = coins;
+  document.getElementById('lv').textContent = '❤️'.repeat(Math.max(0, lives));
+}
+
+function spawnParticles(x, y, color, count = 8) {
+  for (let i = 0; i < count; i++) {
+    const angle = (Math.PI * 2 / count) * i;
+    particles.push({
+      x, y,
+      vx: Math.cos(angle) * (2 + Math.random() * 3),
+      vy: Math.sin(angle) * (2 + Math.random() * 3),
+      life: 30 + Math.random() * 20,
+      maxLife: 50,
+      color,
+      size: 3 + Math.random() * 4,
+    });
+  }
+}
+
+let spawnTimer = 0;
+const OBS_TYPES = [
+  { w: 80, h: 60, color: '#2255cc', glow: 'rgba(30,80,220,0.6)', label: '🚆' },
+  { w: 44, h: 44, color: '#cc2244', glow: 'rgba(200,30,80,0.6)',  label: '🚧' },
+  { w: 36, h: 52, color: '#8822cc', glow: 'rgba(140,30,200,0.6)', label: '🗑️' },
+];
+
+function spawnObstacle() {
+  const type = OBS_TYPES[Math.floor(Math.random() * OBS_TYPES.length)];
+  // Always block exactly 1 lane — guaranteed 2 open lanes at all times
+  const blocked = Math.floor(Math.random() * 3);
+
+  // Also check: don't spawn if an obstacle in the same lane is still near the top (too close)
+  const tooClose = obstacles.some(o => o.lane === blocked && o.y < 160);
+  if (tooClose) return;
+
+  obstacles.push({
+    lane: blocked, x: LANES[blocked], y: -80,
+    w: type.w, h: type.h, color: type.color, glow: type.glow, label: type.label,
+  });
+}
+
+function spawnCoins() {
+  const l = Math.floor(Math.random() * 3);
+  const count = 3 + Math.floor(Math.random() * 4);
+  for (let i = 0; i < count; i++) {
+    coinObjs.push({ lane: l, x: LANES[l], y: -60 - i * 50, collected: false });
+  }
+}
+
+function update() {
+  if (state !== 'playing') return;
+  frameCount++;
+  score += speed * 0.05;
+  if (score > best) best = score;
+
+  // Base speed is 75% slower than original (was 4 + ...*0.6, now 1 + ...*0.15)
+  // userSpeedMult lets player dial it up/down with F and S
+  speed = (1 + Math.floor(score / 300) * 0.15) * userSpeedMult;
+  speed = Math.min(speed, 14);
+
+  laneX += (LANES[targetLane] - laneX) * 0.18;
+  bgY = (bgY + speed) % H;
+
+  bgLines.forEach(l => {
+    l.y += speed * l.speed * 0.4;
+    if (l.y > H) { l.y = -10; l.x = Math.random() * W; }
+  });
+
+  shakeAmt *= 0.8;
+
+  if (invincible) { invTimer--; if (invTimer <= 0) invincible = false; }
+
+  spawnTimer--;
+  if (spawnTimer <= 0) {
+    spawnTimer = Math.max(80, 160 - Math.floor(score / 200) * 6);
+    Math.random() < 0.6 ? spawnObstacle() : spawnCoins();
+  }
+
+  for (let i = obstacles.length - 1; i >= 0; i--) {
+    const o = obstacles[i];
+    o.y += speed;
+    if (o.y > H + 100) { obstacles.splice(i, 1); continue; }
+    if (!invincible && o.lane === targetLane &&
+        Math.abs(laneX - o.x) < 30 &&
+        Math.abs(PLAYER_Y - o.y) < (PLAYER_H / 2 + o.h / 2) - 8) {
+      obstacles.splice(i, 1);
+      hitPlayer();
+    }
+  }
+
+  for (let i = coinObjs.length - 1; i >= 0; i--) {
+    const c = coinObjs[i];
+    c.y += speed;
+    if (c.y > H + 50) { coinObjs.splice(i, 1); continue; }
+    if (!c.collected && c.lane === targetLane && Math.abs(PLAYER_Y - c.y) < 30) {
+      c.collected = true; coins++; score += 25;
+      arcadeAudio.sfx('coin');
+      spawnParticles(c.x, c.y, '#ffe600', 6);
+      coinObjs.splice(i, 1);
+    }
+  }
+
+  for (let i = particles.length - 1; i >= 0; i--) {
+    const p = particles[i];
+    p.x += p.vx; p.y += p.vy; p.vy += 0.2; p.life--;
+    if (p.life <= 0) particles.splice(i, 1);
+  }
+
+  updateHUD();
+}
+
+function hitPlayer() {
+  if (invincible) return;
+  lives--;
+  arcadeAudio.sfx('hit');
+  shakeAmt = 10;
+  spawnParticles(laneX, PLAYER_Y, '#ff3864', 12);
+  updateHUD();
+  if (lives <= 0) {
+    state = 'gameover';
+    arcadeAudio.sfx('error');
+    showScreen('GAME OVER', `SCORE: ${Math.floor(score)}`, 'PLAY AGAIN');
+  } else {
+    invincible = true; invTimer = 120;
+  }
+}
+
+function draw() {
+  const sx = shakeAmt > 0.5 ? (Math.random() - 0.5) * shakeAmt : 0;
+  const sy = shakeAmt > 0.5 ? (Math.random() - 0.5) * shakeAmt : 0;
+  ctx.save();
+  ctx.translate(sx, sy);
+
+  // Background
+  const bgGrad = ctx.createLinearGradient(0, 0, 0, H);
+  bgGrad.addColorStop(0, '#03030a');
+  bgGrad.addColorStop(1, '#06061a');
+  ctx.fillStyle = bgGrad;
+  ctx.fillRect(0, 0, W, H);
+
+  // Tunnel walls
+  ctx.fillStyle = '#0a0a18';
+  ctx.fillRect(0, 0, 30, H);
+  ctx.fillRect(W - 30, 0, 30, H);
+  for (let ty = (bgY % 80) - 80; ty < H + 80; ty += 80) {
+    for (const side of [0, W - 30]) {
+      ctx.strokeStyle = 'rgba(40,40,80,0.6)';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(side + 4, ty + 4, 22, 72);
+    }
+  }
+
+  // Neon wall strips
+  ctx.shadowColor = '#00aaff'; ctx.shadowBlur = 8;
+  ctx.strokeStyle = 'rgba(0,150,255,0.25)'; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(30, 0); ctx.lineTo(30, H); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(W-30, 0); ctx.lineTo(W-30, H); ctx.stroke();
+  ctx.shadowBlur = 0;
+
+  // Lane shading
+  for (let li = 0; li < 3; li++) {
+    const lx = LANES[li];
+    const g = ctx.createLinearGradient(lx - LANE_W/2, 0, lx + LANE_W/2, 0);
+    g.addColorStop(0, 'rgba(0,0,0,0)');
+    g.addColorStop(0.5, 'rgba(20,20,40,0.9)');
+    g.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(lx - LANE_W/2, 0, LANE_W, H);
+  }
+
+  // Lane dashes
+  ctx.strokeStyle = 'rgba(60,60,120,0.5)'; ctx.lineWidth = 2;
+  ctx.setLineDash([24, 24]); ctx.lineDashOffset = -bgY;
+  for (let di = 0; di < 2; di++) {
+    const dx = LANES[di] + LANE_W/2;
+    ctx.beginPath(); ctx.moveTo(dx, 0); ctx.lineTo(dx, H); ctx.stroke();
+  }
+  ctx.setLineDash([]);
+
+  // Neon ground pulses
+  for (let li = 0; li < 3; li++) {
+    const lx = LANES[li];
+    for (let gy = (bgY % 100) - 100; gy < H + 100; gy += 100) {
+      ctx.shadowColor = li === 1 ? '#00f5d4' : '#cc44ff';
+      ctx.shadowBlur = 6;
+      ctx.strokeStyle = li === 1 ? 'rgba(0,200,180,0.15)' : 'rgba(180,40,255,0.12)';
+      ctx.lineWidth = 60;
+      ctx.beginPath(); ctx.moveTo(lx, gy); ctx.lineTo(lx, gy + 14); ctx.stroke();
+    }
+  }
+  ctx.shadowBlur = 0;
+
+  // BG sparks
+  bgLines.forEach(l => {
+    ctx.fillStyle = `rgba(100,120,255,${l.alpha})`;
+    ctx.fillRect(l.x, l.y, 2, 8);
+  });
+
+  // Coins
+  coinObjs.forEach(c => {
+    if (c.collected) return;
+    const pulse = 0.8 + 0.2 * Math.sin(frameCount * 0.15 + c.y);
+    ctx.shadowColor = '#ffe600'; ctx.shadowBlur = 10 * pulse;
+    ctx.beginPath(); ctx.arc(c.x, c.y, 9 * pulse, 0, Math.PI * 2);
+    ctx.fillStyle = '#ffe600'; ctx.fill();
+    ctx.shadowBlur = 0;
+    ctx.fillStyle = '#fff8aa';
+    ctx.beginPath(); ctx.arc(c.x - 2, c.y - 2, 3, 0, Math.PI * 2); ctx.fill();
+  });
+
+  // Obstacles
+  obstacles.forEach(o => {
+    ctx.shadowColor = o.glow; ctx.shadowBlur = 18;
+    ctx.fillStyle = o.color;
+    ctx.beginPath(); ctx.roundRect(o.x - o.w/2, o.y - o.h/2, o.w, o.h, 6); ctx.fill();
+    ctx.shadowBlur = 0;
+    ctx.fillStyle = 'rgba(255,255,255,0.12)';
+    ctx.fillRect(o.x - o.w/2 + 6, o.y - o.h/2 + 8, o.w - 12, o.h * 0.4);
+    ctx.font = `${Math.min(o.w, o.h) * 0.55}px serif`;
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(o.label, o.x, o.y);
+  });
+
+  // Player
+  const alpha = invincible ? (Math.floor(frameCount / 5) % 2 === 0 ? 0.4 : 1) : 1;
+  ctx.globalAlpha = alpha;
+
+  // Speed trail
+  for (let t = 1; t <= 4; t++) {
+    ctx.fillStyle = `rgba(0,200,180,${0.06 * (5-t)})`;
+    ctx.beginPath();
+    ctx.roundRect(laneX - PLAYER_W/2, PLAYER_Y - PLAYER_H/2 + t * 14, PLAYER_W, PLAYER_H * 0.6, 6);
+    ctx.fill();
+  }
+
+  // Body
+  ctx.shadowColor = '#00f5d4'; ctx.shadowBlur = 20;
+  ctx.fillStyle = '#00c8b0';
+  ctx.beginPath(); ctx.roundRect(laneX - PLAYER_W/2, PLAYER_Y - PLAYER_H/2, PLAYER_W, PLAYER_H, 8); ctx.fill();
+  ctx.shadowBlur = 0;
+
+  // Jacket
+  ctx.fillStyle = '#ff3864';
+  ctx.fillRect(laneX - PLAYER_W/2 + 4, PLAYER_Y - 4, PLAYER_W - 8, PLAYER_H * 0.4);
+
+  // Head
+  ctx.fillStyle = '#ffc8a0';
+  ctx.beginPath(); ctx.arc(laneX, PLAYER_Y - PLAYER_H/2 - 8, 13, 0, Math.PI * 2); ctx.fill();
+
+  // Hair
+  ctx.fillStyle = '#331100';
+  ctx.fillRect(laneX - 13, PLAYER_Y - PLAYER_H/2 - 20, 26, 10);
+
+  ctx.globalAlpha = 1;
+
+  // Particles
+  particles.forEach(p => {
+    const t = p.life / p.maxLife;
+    ctx.globalAlpha = t;
+    ctx.fillStyle = p.color; ctx.shadowColor = p.color; ctx.shadowBlur = 6;
+    ctx.beginPath(); ctx.arc(p.x, p.y, p.size * t, 0, Math.PI * 2); ctx.fill();
+  });
+  ctx.shadowBlur = 0; ctx.globalAlpha = 1;
+
+  // Speed indicator (top right)
+  ctx.fillStyle = 'rgba(255,230,0,0.7)';
+  ctx.font = '7px "Press Start 2P"';
+  ctx.textAlign = 'right';
+  ctx.fillText(`SPD x${userSpeedMult.toFixed(2)}`, W - 35, 20);
+
+  ctx.restore();
+}
+
+// ─── OVERLAY ─────────────────────────────────────────────────────────────────
+let screenActive = false;
+let screenTitle = '', screenSub = '', screenBtn = '';
+
+function showScreen(title, sub, btn) {
+  screenActive = true; screenTitle = title; screenSub = sub; screenBtn = btn;
+}
+
+function drawScreen() {
+  if (!screenActive) return;
+  ctx.fillStyle = 'rgba(5,5,20,0.82)';
+  ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = '#ffe600'; ctx.shadowColor = '#ffe600'; ctx.shadowBlur = 20;
+  ctx.font = '16px "Press Start 2P"'; ctx.textAlign = 'center';
+  ctx.fillText(screenTitle, W/2, H/2 - 60);
+  ctx.shadowBlur = 0;
+  ctx.fillStyle = '#aaaacc'; ctx.font = '9px "Press Start 2P"';
+  ctx.fillText(screenSub, W/2, H/2 - 20);
+  if (frameCount % 60 < 40) {
+    ctx.fillStyle = '#00f5d4'; ctx.shadowColor = '#00f5d4'; ctx.shadowBlur = 12;
+    ctx.font = '9px "Press Start 2P"';
+    ctx.fillText(`▶ ${screenBtn}`, W/2, H/2 + 30);
+    ctx.shadowBlur = 0;
+  }
+}
+
+// ─── LOOP ─────────────────────────────────────────────────────────────────────
+function loop() {
+  update(); draw(); drawScreen();
+  requestAnimationFrame(loop);
+}
+
+// ─── INPUT ────────────────────────────────────────────────────────────────────
+function moveLeft()  { if (state === 'playing') { targetLane = Math.max(0, targetLane - 1); arcadeAudio.sfx('move'); } else { handleTap(); } }
+function moveRight() { if (state === 'playing') { targetLane = Math.min(2, targetLane + 1); arcadeAudio.sfx('move'); } else { handleTap(); } }
+function handleTap() {
+  if (state === 'idle' || state === 'gameover') {
+    init(); state = 'playing'; screenActive = false;
+    arcadeAudio.sfx('move');
+  }
+}
+
+document.addEventListener('keydown', e => {
+  if (['ArrowLeft','a','A'].includes(e.key)) moveLeft();
+  if (['ArrowRight','d','D'].includes(e.key)) moveRight();
+  if (e.key === 'f' || e.key === 'F') userSpeedMult = Math.min(5.0,  +(userSpeedMult + 0.01).toFixed(2));
+  if (e.key === 's' || e.key === 'S') userSpeedMult = Math.max(0.05, +(userSpeedMult - 0.01).toFixed(2));
+  if (e.key === ' ' || e.key === 'Enter') handleTap();
+  e.preventDefault();
+});
+
+document.getElementById('lb').addEventListener('click', moveLeft);
+document.getElementById('rb').addEventListener('click', moveRight);
+document.getElementById('lb').addEventListener('touchstart', e => { e.preventDefault(); moveLeft(); });
+document.getElementById('rb').addEventListener('touchstart', e => { e.preventDefault(); moveRight(); });
+
+let touchStartX = 0;
+canvas.addEventListener('touchstart', e => { touchStartX = e.touches[0].clientX; });
+canvas.addEventListener('touchend', e => {
+  const dx = e.changedTouches[0].clientX - touchStartX;
+  Math.abs(dx) > 30 ? (dx < 0 ? moveLeft() : moveRight()) : handleTap();
+});
+canvas.addEventListener('click', handleTap);
+
+// ─── BOOT ─────────────────────────────────────────────────────────────────────
+init();
+showScreen("SUBWAY DASH", "DAVID'S ARCADE", "TAP TO START");
+frameCount = 0;
+loop();
+</script>
+</body>
+</html>

@@ -1,0 +1,613 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Centipede Lite</title>
+  <style>
+    :root {
+      --bg: #0a1010;
+      --panel: #142321;
+      --ink: #d7fff6;
+      --player: #69f0ae;
+      --shot: #fff59b;
+      --mushroom: #7c4dff;
+      --mushroom-damaged: #ff8a65;
+      --head: #ff5252;
+      --body: #26c6da;
+      --spider: #ffa726;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: grid;
+      place-items: center;
+      font-family: "Trebuchet MS", Verdana, sans-serif;
+      color: var(--ink);
+      background:
+        radial-gradient(circle at top, rgba(76, 175, 80, 0.08), transparent 35%),
+        linear-gradient(180deg, #0a1010 0%, #0d1716 55%, #070b0b 100%);
+    }
+
+    .shell {
+      width: min(96vw, 900px);
+      padding: 16px;
+      border: 2px solid #235548;
+      border-radius: 14px;
+      background: rgba(9, 18, 17, 0.94);
+      box-shadow: 0 18px 50px rgba(0, 0, 0, 0.45);
+    }
+
+    .hud {
+      display: flex;
+      gap: 12px;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 12px;
+      flex-wrap: wrap;
+    }
+
+    .hud-block {
+      min-width: 120px;
+      padding: 8px 12px;
+      border: 1px solid #255346;
+      border-radius: 10px;
+      background: var(--panel);
+    }
+
+    .hud-title {
+      display: block;
+      font-size: 12px;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: #94d8c2;
+      margin-bottom: 4px;
+    }
+
+    .controls {
+      font-size: 14px;
+      color: #bdeee0;
+    }
+
+    canvas {
+      display: block;
+      width: 100%;
+      height: auto;
+      border: 2px solid #2c705d;
+      border-radius: 12px;
+      background:
+        radial-gradient(circle at 50% 10%, rgba(105, 240, 174, 0.06), transparent 28%),
+        linear-gradient(180deg, #09110f 0%, #101918 100%);
+    }
+
+    .footer {
+      margin-top: 10px;
+      text-align: center;
+      color: #8bbcae;
+      font-size: 13px;
+    }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <div class="hud">
+      <div class="hud-block">
+        <span class="hud-title">Score</span>
+        <span id="score">0</span>
+      </div>
+      <div class="hud-block">
+        <span class="hud-title">Lives</span>
+        <span id="lives">3</span>
+      </div>
+      <div class="hud-block">
+        <span class="hud-title">Wave</span>
+        <span id="wave">1</span>
+      </div>
+      <div class="controls">Move: Arrow Keys or WASD | Fire: Space | Restart: Enter</div>
+    </div>
+    <canvas id="game" width="880" height="620"></canvas>
+    <div class="footer">Standalone HTML. Open in a browser and play.</div>
+  </div>
+
+  <script src="./arcade_audio.js"></script>
+  <script>
+    const canvas = document.getElementById("game");
+    const ctx = canvas.getContext("2d");
+    const arcadeAudio = createArcadeAudio("jungle");
+
+    const scoreEl = document.getElementById("score");
+    const livesEl = document.getElementById("lives");
+    const waveEl = document.getElementById("wave");
+
+    const state = {
+      cols: 22,
+      rows: 31,
+      cellW: 40,
+      cellH: 20,
+      keys: Object.create(null),
+      running: true,
+      score: 0,
+      lives: 3,
+      wave: 1,
+      message: "",
+      stars: [],
+      mushrooms: [],
+      shots: [],
+      centipede: [],
+      spider: null,
+      spiderSpawnTimer: Infinity,
+      player: null,
+      lastTime: 0
+    };
+
+    function updateHud() {
+      scoreEl.textContent = String(state.score);
+      livesEl.textContent = String(state.lives);
+      waveEl.textContent = String(state.wave);
+    }
+
+    function makeStars() {
+      state.stars = [];
+      for (let i = 0; i < 90; i += 1) {
+        state.stars.push({
+          x: Math.random() * canvas.width,
+          y: Math.random() * canvas.height,
+          r: Math.random() * 1.6 + 0.4,
+          drift: Math.random() * 10 + 4
+        });
+      }
+    }
+
+    function resetPlayer() {
+      state.player = {
+        x: canvas.width / 2,
+        y: canvas.height - 44,
+        r: 12,
+        speed: 290,
+        cooldown: 0
+      };
+    }
+
+    function playerZoneTop() {
+      return canvas.height - state.cellH * 6;
+    }
+
+    function collidesWithMushroom(x, y, radius = 10) {
+      for (const mushroom of state.mushrooms) {
+        if (mushroom.hp <= 0) {
+          continue;
+        }
+        const dx = x - mushroom.x;
+        const dy = y - mushroom.y;
+        if (dx * dx + dy * dy < (radius + mushroom.r) * (radius + mushroom.r)) {
+          return mushroom;
+        }
+      }
+      return null;
+    }
+
+    function populateMushrooms() {
+      state.mushrooms = [];
+      const taken = new Set();
+      const count = 42;
+      while (state.mushrooms.length < count) {
+        const col = Math.floor(Math.random() * state.cols);
+        const row = Math.floor(Math.random() * (state.rows - 7));
+        const key = `${col}:${row}`;
+        if (taken.has(key)) {
+          continue;
+        }
+        taken.add(key);
+        state.mushrooms.push({
+          x: col * state.cellW + state.cellW / 2,
+          y: row * state.cellH + state.cellH / 2 + 10,
+          r: 11,
+          hp: 4
+        });
+      }
+    }
+
+    function spawnCentipede() {
+      state.centipede = [];
+      const length = Math.min(8 + state.wave, 16);
+      for (let i = 0; i < length; i += 1) {
+        state.centipede.push({
+          x: (length - i) * state.cellW - state.cellW / 2,
+          y: 30,
+          dir: 1
+        });
+      }
+    }
+
+    function spawnSpider() {
+      state.spider = {
+        x: Math.random() < 0.5 ? 20 : canvas.width - 20,
+        y: playerZoneTop() + 20 + Math.random() * (canvas.height - playerZoneTop() - 60),
+        vx: Math.random() < 0.5 ? 140 : -140,
+        vy: 70,
+        r: 13,
+        hp: 1
+      };
+    }
+
+    function nextSpiderDelay() {
+      if (state.wave <= 1) {
+        return Infinity;
+      }
+      const base = Math.max(6 - state.wave * 0.45, 2.5);
+      return base + Math.random() * 2.5;
+    }
+
+    function resetWave() {
+      state.shots = [];
+      populateMushrooms();
+      spawnCentipede();
+      state.spider = null;
+      state.spiderSpawnTimer = nextSpiderDelay();
+      state.message = "";
+      waveEl.textContent = String(state.wave);
+    }
+
+    function resetGame() {
+      state.running = true;
+      state.score = 0;
+      state.lives = 3;
+      state.wave = 1;
+      resetPlayer();
+      resetWave();
+      updateHud();
+    }
+
+    function shoot() {
+      if (!state.running || state.player.cooldown > 0) {
+        return;
+      }
+      arcadeAudio.sfx("shoot");
+      state.shots.push({
+        x: state.player.x,
+        y: state.player.y - 16,
+        w: 4,
+        h: 12,
+        speed: 500
+      });
+      state.player.cooldown = 0.16;
+    }
+
+    function loseLife() {
+      state.lives -= 1;
+      arcadeAudio.sfx("hit");
+      updateHud();
+      if (state.lives <= 0) {
+        state.running = false;
+        state.message = "Game over. Press Enter to restart.";
+        arcadeAudio.sfx("error");
+        return;
+      }
+      resetPlayer();
+      state.message = "Careful. Keep moving.";
+    }
+
+    function advanceWave() {
+      state.wave += 1;
+      state.lives += 1;
+      arcadeAudio.sfx("win");
+      updateHud();
+      resetWave();
+    }
+
+    function splitCentipede(index) {
+      const hit = state.centipede[index];
+      state.mushrooms.push({
+        x: hit.x,
+        y: hit.y,
+        r: 11,
+        hp: 4
+      });
+      state.centipede.splice(index, 1);
+      state.score += 10;
+      arcadeAudio.sfx("hit");
+    }
+
+    function updateStars(dt) {
+      for (const star of state.stars) {
+        star.y += star.drift * dt;
+        if (star.y > canvas.height) {
+          star.y = -4;
+          star.x = Math.random() * canvas.width;
+        }
+      }
+    }
+
+    function updatePlayer(dt) {
+      const p = state.player;
+      let dx = 0;
+      let dy = 0;
+      if (state.keys.ArrowLeft || state.keys.KeyA) dx -= 1;
+      if (state.keys.ArrowRight || state.keys.KeyD) dx += 1;
+      if (state.keys.ArrowUp || state.keys.KeyW) dy -= 1;
+      if (state.keys.ArrowDown || state.keys.KeyS) dy += 1;
+
+      const nextX = p.x + dx * p.speed * dt;
+      const nextY = p.y + dy * p.speed * dt;
+      const minX = p.r;
+      const maxX = canvas.width - p.r;
+      const minY = playerZoneTop() + p.r;
+      const maxY = canvas.height - p.r;
+
+      const clampedX = Math.max(minX, Math.min(maxX, nextX));
+      const clampedY = Math.max(minY, Math.min(maxY, nextY));
+
+      if (!collidesWithMushroom(clampedX, p.y, p.r - 2)) {
+        p.x = clampedX;
+      }
+      if (!collidesWithMushroom(p.x, clampedY, p.r - 2)) {
+        p.y = clampedY;
+      }
+
+      if (p.cooldown > 0) {
+        p.cooldown -= dt;
+      }
+      if (state.keys.Space) {
+        shoot();
+      }
+    }
+
+    function updateShots(dt) {
+      for (const shot of state.shots) {
+        shot.y -= shot.speed * dt;
+      }
+
+      for (const shot of state.shots) {
+        const mushroom = collidesWithMushroom(shot.x, shot.y, 4);
+        if (mushroom) {
+          mushroom.hp -= 1;
+          shot.y = -100;
+          if (mushroom.hp <= 0) {
+            state.score += 1;
+            arcadeAudio.sfx("coin");
+          }
+          continue;
+        }
+
+        for (let i = 0; i < state.centipede.length; i += 1) {
+          const seg = state.centipede[i];
+          const dx = shot.x - seg.x;
+          const dy = shot.y - seg.y;
+          if (dx * dx + dy * dy < 14 * 14) {
+            splitCentipede(i);
+            shot.y = -100;
+            break;
+          }
+        }
+
+        if (state.spider && shot.y > -50) {
+          const dx = shot.x - state.spider.x;
+          const dy = shot.y - state.spider.y;
+          if (dx * dx + dy * dy < 16 * 16) {
+            state.score += 25;
+            state.spider = null;
+            state.spiderSpawnTimer = nextSpiderDelay();
+            arcadeAudio.sfx("coin");
+            shot.y = -100;
+          }
+        }
+      }
+
+      state.shots = state.shots.filter((shot) => shot.y + shot.h > 0);
+      state.mushrooms = state.mushrooms.filter((mushroom) => mushroom.hp > 0);
+      updateHud();
+    }
+
+    function updateCentipede(dt) {
+      const speed = 95 + state.wave * 8;
+      for (const seg of state.centipede) {
+        let nextX = seg.x + seg.dir * speed * dt;
+        let turn = false;
+
+        if (nextX <= 10 || nextX >= canvas.width - 10) {
+          turn = true;
+        } else {
+          const mushroom = collidesWithMushroom(nextX, seg.y, 11);
+          if (mushroom) {
+            turn = true;
+          }
+        }
+
+        if (turn) {
+          seg.dir *= -1;
+          seg.y += state.cellH;
+          if (seg.y > canvas.height - 10) {
+            seg.y = 30;
+          }
+        } else {
+          seg.x = nextX;
+        }
+
+        const pdx = seg.x - state.player.x;
+        const pdy = seg.y - state.player.y;
+        if (pdx * pdx + pdy * pdy < 22 * 22) {
+          loseLife();
+          return;
+        }
+      }
+
+      if (!state.centipede.length) {
+        advanceWave();
+      }
+    }
+
+    function updateSpider(dt) {
+      if (!state.spider) {
+        if (!Number.isFinite(state.spiderSpawnTimer)) {
+          return;
+        }
+        state.spiderSpawnTimer -= dt;
+        if (state.spiderSpawnTimer <= 0) {
+          spawnSpider();
+        }
+        return;
+      }
+
+      state.spider.x += state.spider.vx * dt;
+      state.spider.y += state.spider.vy * dt;
+
+      if (state.spider.y <= playerZoneTop() + 10 || state.spider.y >= canvas.height - 20) {
+        state.spider.vy *= -1;
+      }
+
+      if (state.spider.x <= 10 || state.spider.x >= canvas.width - 10) {
+        state.spider.vx *= -1;
+      }
+
+      const dx = state.spider.x - state.player.x;
+      const dy = state.spider.y - state.player.y;
+      if (dx * dx + dy * dy < 24 * 24) {
+        loseLife();
+      }
+    }
+
+    function update(dt) {
+      updateStars(dt);
+      if (!state.running) {
+        return;
+      }
+      updatePlayer(dt);
+      updateShots(dt);
+      if (!state.running) {
+        return;
+      }
+      updateCentipede(dt);
+      if (!state.running) {
+        return;
+      }
+      updateSpider(dt);
+    }
+
+    function drawStars() {
+      ctx.fillStyle = "rgba(215, 255, 246, 0.7)";
+      for (const star of state.stars) {
+        ctx.beginPath();
+        ctx.arc(star.x, star.y, star.r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    function drawMushrooms() {
+      for (const mushroom of state.mushrooms) {
+        ctx.fillStyle = mushroom.hp >= 3 ? "#7c4dff" : "#ff8a65";
+        ctx.beginPath();
+        ctx.arc(mushroom.x, mushroom.y, mushroom.r, Math.PI, 0);
+        ctx.fill();
+        ctx.fillRect(mushroom.x - 4, mushroom.y, 8, 10);
+      }
+    }
+
+    function drawCentipede() {
+      for (let i = 0; i < state.centipede.length; i += 1) {
+        const seg = state.centipede[i];
+        ctx.fillStyle = i === 0 ? "#ff5252" : "#26c6da";
+        ctx.beginPath();
+        ctx.arc(seg.x, seg.y, 11, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    function drawSpider() {
+      if (!state.spider) {
+        return;
+      }
+      const s = state.spider;
+      ctx.fillStyle = "#ffa726";
+      ctx.beginPath();
+      ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillRect(s.x - 16, s.y + 6, 32, 4);
+    }
+
+    function drawShots() {
+      ctx.fillStyle = "#fff59b";
+      for (const shot of state.shots) {
+        ctx.fillRect(shot.x - shot.w / 2, shot.y, shot.w, shot.h);
+      }
+    }
+
+    function drawPlayer() {
+      const p = state.player;
+      ctx.fillStyle = "#69f0ae";
+      ctx.beginPath();
+      ctx.moveTo(p.x, p.y - p.r);
+      ctx.lineTo(p.x + p.r, p.y + p.r);
+      ctx.lineTo(p.x + p.r * 0.35, p.y + p.r * 0.45);
+      ctx.lineTo(p.x - p.r * 0.35, p.y + p.r * 0.45);
+      ctx.lineTo(p.x - p.r, p.y + p.r);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    function drawPlayerZone() {
+      ctx.fillStyle = "rgba(105, 240, 174, 0.04)";
+      ctx.fillRect(0, playerZoneTop(), canvas.width, canvas.height - playerZoneTop());
+    }
+
+    function drawOverlay() {
+      if (state.running && !state.message) {
+        return;
+      }
+      ctx.save();
+      ctx.fillStyle = state.running ? "rgba(10, 16, 16, 0.16)" : "rgba(10, 16, 16, 0.55)";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      if (state.message) {
+        ctx.fillStyle = "#d7fff6";
+        ctx.font = "700 28px Trebuchet MS, Verdana, sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillText(state.message, canvas.width / 2, canvas.height / 2);
+      }
+      ctx.restore();
+    }
+
+    function draw() {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      drawStars();
+      drawPlayerZone();
+      drawMushrooms();
+      drawCentipede();
+      drawSpider();
+      drawShots();
+      drawPlayer();
+      drawOverlay();
+    }
+
+    function frame(timestamp) {
+      const dt = Math.min((timestamp - state.lastTime) / 1000 || 0, 0.033);
+      state.lastTime = timestamp;
+      update(dt);
+      draw();
+      requestAnimationFrame(frame);
+    }
+
+    window.addEventListener("keydown", (event) => {
+      state.keys[event.code] = true;
+      if (event.code === "Space") {
+        event.preventDefault();
+        shoot();
+      }
+      if (event.code === "Enter" && !state.running) {
+        resetGame();
+      }
+    });
+
+    window.addEventListener("keyup", (event) => {
+      state.keys[event.code] = false;
+    });
+
+    makeStars();
+    resetGame();
+    requestAnimationFrame(frame);
+  </script>
+</body>
+</html>

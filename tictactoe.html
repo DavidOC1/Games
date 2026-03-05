@@ -1,0 +1,486 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>TIC TAC TOE — DAVID'S ARCADE</title>
+<link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=VT323:wght@400&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #0a0a0f;
+    --panel: #12121a;
+    --grid: #1e1e2e;
+    --x-color: #ff3864;
+    --o-color: #00f5d4;
+    --accent: #ffe600;
+    --text: #f0f0ff;
+    --dim: #444466;
+    --win-glow: #ffe600;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    background: var(--bg);
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    font-family: 'Press Start 2P', monospace;
+    color: var(--text);
+    overflow: hidden;
+    padding: 20px;
+  }
+
+  /* Scanline overlay */
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background: repeating-linear-gradient(
+      0deg,
+      transparent,
+      transparent 2px,
+      rgba(0,0,0,0.08) 2px,
+      rgba(0,0,0,0.08) 4px
+    );
+    pointer-events: none;
+    z-index: 100;
+  }
+
+  /* CRT vignette */
+  body::after {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background: radial-gradient(ellipse at center, transparent 60%, rgba(0,0,0,0.7) 100%);
+    pointer-events: none;
+    z-index: 99;
+  }
+
+  .arcade-header {
+    text-align: center;
+    margin-bottom: 28px;
+  }
+
+  .arcade-header h1 {
+    font-size: clamp(14px, 3vw, 20px);
+    color: var(--accent);
+    text-shadow: 0 0 10px var(--accent), 0 0 30px rgba(255,230,0,0.4);
+    letter-spacing: 4px;
+    animation: flicker 4s infinite;
+  }
+
+  .subtitle {
+    font-size: 8px;
+    color: var(--dim);
+    margin-top: 8px;
+    letter-spacing: 2px;
+  }
+
+  @keyframes flicker {
+    0%, 95%, 100% { opacity: 1; }
+    96% { opacity: 0.7; }
+    97% { opacity: 1; }
+    98% { opacity: 0.4; }
+    99% { opacity: 1; }
+  }
+
+  /* Score board */
+  .scoreboard {
+    display: flex;
+    gap: 20px;
+    margin-bottom: 20px;
+    background: var(--panel);
+    border: 2px solid var(--dim);
+    padding: 12px 24px;
+    align-items: center;
+  }
+
+  .score-box {
+    text-align: center;
+    min-width: 70px;
+  }
+
+  .score-label {
+    font-size: 7px;
+    margin-bottom: 6px;
+    letter-spacing: 1px;
+  }
+
+  .score-label.x { color: var(--x-color); text-shadow: 0 0 8px var(--x-color); }
+  .score-label.o { color: var(--o-color); text-shadow: 0 0 8px var(--o-color); }
+  .score-label.tie { color: var(--dim); }
+
+  .score-num {
+    font-size: 26px;
+    font-family: 'VT323', monospace;
+    letter-spacing: 2px;
+  }
+
+  .score-num.x { color: var(--x-color); }
+  .score-num.o { color: var(--o-color); }
+  .score-num.tie { color: var(--dim); }
+
+  .score-divider {
+    width: 2px;
+    height: 40px;
+    background: var(--dim);
+  }
+
+  /* Status */
+  .status {
+    font-size: 9px;
+    margin-bottom: 18px;
+    height: 20px;
+    letter-spacing: 1px;
+    text-align: center;
+    transition: color 0.2s;
+  }
+
+  .status.x-turn { color: var(--x-color); text-shadow: 0 0 8px var(--x-color); }
+  .status.o-turn { color: var(--o-color); text-shadow: 0 0 8px var(--o-color); }
+  .status.win { color: var(--win-glow); text-shadow: 0 0 12px var(--win-glow); animation: pulse 0.5s infinite alternate; }
+  .status.tie { color: var(--dim); }
+
+  @keyframes pulse {
+    from { opacity: 1; }
+    to { opacity: 0.5; }
+  }
+
+  /* Board */
+  .board {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 6px;
+    background: var(--dim);
+    border: 3px solid var(--dim);
+    padding: 6px;
+    margin-bottom: 22px;
+    position: relative;
+  }
+
+  .cell {
+    width: clamp(80px, 18vw, 110px);
+    height: clamp(80px, 18vw, 110px);
+    background: var(--grid);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    font-size: clamp(28px, 8vw, 48px);
+    font-family: 'VT323', monospace;
+    transition: background 0.1s, transform 0.1s;
+    position: relative;
+    user-select: none;
+  }
+
+  .cell:hover:not(.taken) {
+    background: #1a1a2e;
+  }
+
+  .cell:active:not(.taken) {
+    transform: scale(0.95);
+  }
+
+  .cell.taken { cursor: default; }
+
+  .cell.x-cell {
+    color: var(--x-color);
+    text-shadow: 0 0 12px var(--x-color), 0 0 24px rgba(255,56,100,0.4);
+    animation: popIn 0.15s ease-out;
+  }
+
+  .cell.o-cell {
+    color: var(--o-color);
+    text-shadow: 0 0 12px var(--o-color), 0 0 24px rgba(0,245,212,0.4);
+    animation: popIn 0.15s ease-out;
+  }
+
+  .cell.winning {
+    background: rgba(255,230,0,0.08);
+    animation: winPulse 0.6s infinite alternate;
+  }
+
+  @keyframes popIn {
+    from { transform: scale(0.4); opacity: 0; }
+    to { transform: scale(1); opacity: 1; }
+  }
+
+  @keyframes winPulse {
+    from { background: rgba(255,230,0,0.04); }
+    to { background: rgba(255,230,0,0.14); }
+  }
+
+  /* Buttons */
+  .btn {
+    font-family: 'Press Start 2P', monospace;
+    font-size: 9px;
+    padding: 10px 20px;
+    border: 2px solid;
+    cursor: pointer;
+    letter-spacing: 1px;
+    transition: all 0.15s;
+    background: transparent;
+  }
+
+  .btn-reset {
+    border-color: var(--accent);
+    color: var(--accent);
+  }
+
+  .btn-reset:hover {
+    background: var(--accent);
+    color: var(--bg);
+    box-shadow: 0 0 16px var(--accent);
+  }
+
+  .btn-reset:active { transform: scale(0.97); }
+
+  .controls {
+    display: flex;
+    gap: 12px;
+    align-items: center;
+  }
+
+  /* Player toggle */
+  .mode-label {
+    font-size: 7px;
+    color: var(--dim);
+    letter-spacing: 1px;
+  }
+
+  /* AI toggle */
+  .toggle-wrap {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .toggle-btn {
+    font-family: 'Press Start 2P', monospace;
+    font-size: 7px;
+    padding: 7px 12px;
+    border: 2px solid var(--dim);
+    cursor: pointer;
+    color: var(--dim);
+    background: transparent;
+    letter-spacing: 1px;
+    transition: all 0.15s;
+  }
+
+  .toggle-btn.active {
+    border-color: var(--o-color);
+    color: var(--o-color);
+    box-shadow: 0 0 10px rgba(0,245,212,0.3);
+  }
+
+  .bottom-row {
+    display: flex;
+    gap: 16px;
+    align-items: center;
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+</style>
+</head>
+<body>
+
+<div class="arcade-header">
+  <h1>★ TIC TAC TOE ★</h1>
+  <p class="subtitle">DAVID'S ARCADE — INSERT COIN</p>
+</div>
+
+<div class="scoreboard">
+  <div class="score-box">
+    <div class="score-label x">PLAYER X</div>
+    <div class="score-num x" id="score-x">0</div>
+  </div>
+  <div class="score-divider"></div>
+  <div class="score-box">
+    <div class="score-label tie">TIES</div>
+    <div class="score-num tie" id="score-tie">0</div>
+  </div>
+  <div class="score-divider"></div>
+  <div class="score-box">
+    <div class="score-label o">PLAYER O</div>
+    <div class="score-num o" id="score-o">0</div>
+  </div>
+</div>
+
+<div class="status x-turn" id="status">X — YOUR TURN</div>
+
+<div class="board" id="board">
+  <div class="cell" data-index="0"></div>
+  <div class="cell" data-index="1"></div>
+  <div class="cell" data-index="2"></div>
+  <div class="cell" data-index="3"></div>
+  <div class="cell" data-index="4"></div>
+  <div class="cell" data-index="5"></div>
+  <div class="cell" data-index="6"></div>
+  <div class="cell" data-index="7"></div>
+  <div class="cell" data-index="8"></div>
+</div>
+
+<div class="bottom-row">
+  <div class="toggle-wrap">
+    <span class="mode-label">VS CPU</span>
+    <button class="toggle-btn" id="ai-toggle" onclick="toggleAI()">OFF</button>
+  </div>
+  <button class="btn btn-reset" onclick="resetGame()">▶ NEW GAME</button>
+</div>
+
+<script src="./arcade_audio.js"></script>
+<script>
+  const arcadeAudio = createArcadeAudio('duel');
+  let board = Array(9).fill(null);
+  let currentPlayer = 'X';
+  let gameOver = false;
+  let scores = { X: 0, O: 0, tie: 0 };
+  let aiMode = false;
+
+  const WINS = [
+    [0,1,2],[3,4,5],[6,7,8],
+    [0,3,6],[1,4,7],[2,5,8],
+    [0,4,8],[2,4,6]
+  ];
+
+  const cells = document.querySelectorAll('.cell');
+  const statusEl = document.getElementById('status');
+
+  cells.forEach(cell => {
+    cell.addEventListener('click', () => {
+      const i = parseInt(cell.dataset.index);
+      if (gameOver || board[i]) return;
+      if (aiMode && currentPlayer === 'O') return;
+      makeMove(i);
+    });
+  });
+
+  function makeMove(i) {
+    board[i] = currentPlayer;
+    arcadeAudio.sfx('move');
+    renderBoard();
+    const result = checkWin();
+    if (result) { endGame(result); return; }
+    currentPlayer = currentPlayer === 'X' ? 'O' : 'X';
+    updateStatus();
+    if (aiMode && currentPlayer === 'O' && !gameOver) {
+      setTimeout(aiMove, 420);
+    }
+  }
+
+  function aiMove() {
+    // Try to win, then block, then center, then random
+    const best = getBestMove();
+    makeMove(best);
+  }
+
+  function getBestMove() {
+    // Win
+    for (let i = 0; i < 9; i++) {
+      if (!board[i]) {
+        board[i] = 'O';
+        if (getWinner()) { board[i] = null; return i; }
+        board[i] = null;
+      }
+    }
+    // Block
+    for (let i = 0; i < 9; i++) {
+      if (!board[i]) {
+        board[i] = 'X';
+        if (getWinner()) { board[i] = null; return i; }
+        board[i] = null;
+      }
+    }
+    // Center
+    if (!board[4]) return 4;
+    // Random empty
+    const empties = board.map((v,i) => v ? null : i).filter(v => v !== null);
+    return empties[Math.floor(Math.random() * empties.length)];
+  }
+
+  function renderBoard() {
+    cells.forEach((cell, i) => {
+      cell.textContent = board[i] || '';
+      cell.className = 'cell';
+      if (board[i]) {
+        cell.classList.add('taken', board[i] === 'X' ? 'x-cell' : 'o-cell');
+      }
+    });
+  }
+
+  function getWinner() {
+    for (let [a,b,c] of WINS) {
+      if (board[a] && board[a] === board[b] && board[a] === board[c]) {
+        return { winner: board[a], line: [a,b,c] };
+      }
+    }
+    return null;
+  }
+
+  function checkWin() {
+    const result = getWinner();
+    if (result) return result;
+    if (board.every(Boolean)) return { winner: null };
+    return null;
+  }
+
+  function endGame(result) {
+    gameOver = true;
+    if (result.winner) {
+      arcadeAudio.sfx('win');
+      scores[result.winner]++;
+      updateScores();
+      result.line.forEach(i => cells[i].classList.add('winning'));
+      const label = aiMode && result.winner === 'O' ? 'CPU WINS! 🤖' : `${result.winner} WINS! 🎉`;
+      statusEl.textContent = label;
+      statusEl.className = 'status win';
+    } else {
+      arcadeAudio.sfx('coin');
+      scores.tie++;
+      updateScores();
+      statusEl.textContent = 'DRAW — GOOD GAME!';
+      statusEl.className = 'status tie';
+    }
+  }
+
+  function updateStatus() {
+    if (gameOver) return;
+    if (aiMode && currentPlayer === 'O') {
+      statusEl.textContent = 'CPU IS THINKING...';
+      statusEl.className = 'status o-turn';
+    } else {
+      statusEl.textContent = `${currentPlayer} — YOUR TURN`;
+      statusEl.className = `status ${currentPlayer.toLowerCase()}-turn`;
+    }
+  }
+
+  function updateScores() {
+    document.getElementById('score-x').textContent = scores.X;
+    document.getElementById('score-o').textContent = scores.O;
+    document.getElementById('score-tie').textContent = scores.tie;
+  }
+
+  function resetGame() {
+    board = Array(9).fill(null);
+    currentPlayer = 'X';
+    gameOver = false;
+    arcadeAudio.sfx('move');
+    renderBoard();
+    updateStatus();
+  }
+
+  function toggleAI() {
+    aiMode = !aiMode;
+    const btn = document.getElementById('ai-toggle');
+    btn.textContent = aiMode ? 'ON' : 'OFF';
+    btn.classList.toggle('active', aiMode);
+    document.querySelector('.score-label.o').textContent = aiMode ? 'CPU O' : 'PLAYER O';
+    resetGame();
+  }
+</script>
+</body>
+</html>
